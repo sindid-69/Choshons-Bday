@@ -1,0 +1,2184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Birthday Memory Gallery</title>
+  <!-- Load Three.js from cdnjs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    /* =====================================================================
+       1. DESIGN TOKENS & BASE STYLES
+       ===================================================================== */
+    :root {
+      --bg-deep: #09090b;
+      --gold: #d8b87c;
+      --gold-bright: #f2d59a;
+      --gold-soft: rgba(216, 184, 124, 0.35);
+      --gold-glow: rgba(216, 184, 124, 0.16);
+      --text-primary: #f5f2eb;
+      --text-secondary: #a19d94;
+      --glass-bg: rgba(15, 15, 19, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-serif: Georgia, "Times New Roman", serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+    }
+
+    #galleryCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #galleryCanvas:active {
+      cursor: grabbing;
+    }
+
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 65;
+    }
+
+    /* =====================================================================
+       2. MINIMAL TOP HUD
+       ===================================================================== */
+    .top-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 25;
+      pointer-events: none;
+    }
+
+    .brand-badge {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 16px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .brand-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--gold);
+      box-shadow: 0 0 10px var(--gold);
+    }
+
+    .progress-wrap {
+      flex: 1;
+      max-width: 220px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #8c7244, var(--gold-bright));
+      border-radius: 999px;
+      box-shadow: 0 0 8px var(--gold-soft);
+      transition: width 0.25s ease;
+    }
+
+    .progress-label {
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 15px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-radius: 999px;
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--gold-soft);
+      background: rgba(24, 24, 30, 0.88);
+    }
+
+    .icon-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: var(--gold);
+    }
+
+    /* =====================================================================
+       3. ALWAYS-VISIBLE ON-SCREEN CONTROLS (DESKTOP & MOBILE)
+       ===================================================================== */
+    .controls-hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    .dpad-cluster {
+      position: fixed;
+      left: 24px;
+      bottom: 24px;
+      display: grid;
+      grid-template-columns: repeat(3, 52px);
+      grid-template-rows: repeat(3, 52px);
+      gap: 6px;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    .ctrl-btn {
+      pointer-events: auto;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: rgba(16, 16, 21, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease, color 0.12s ease;
+      touch-action: none;
+    }
+
+    .ctrl-btn:hover {
+      border-color: var(--gold-soft);
+      background: rgba(28, 26, 24, 0.85);
+    }
+
+    .ctrl-btn.active,
+    .ctrl-btn:active {
+      background: rgba(216, 184, 124, 0.28);
+      border-color: var(--gold);
+      color: var(--gold-bright);
+      transform: scale(0.92);
+    }
+
+    .ctrl-btn svg {
+      width: 22px;
+      height: 22px;
+      pointer-events: none;
+    }
+
+    .ctrl-up { grid-column: 2; grid-row: 1; }
+    .ctrl-left { grid-column: 1; grid-row: 2; }
+    .ctrl-center-dot {
+      grid-column: 2;
+      grid-row: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .ctrl-center-dot span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(216, 184, 124, 0.45);
+    }
+    .ctrl-right { grid-column: 3; grid-row: 2; }
+    .ctrl-down { grid-column: 2; grid-row: 3; }
+
+    /* Bottom-right Context Action Button */
+    .action-cluster {
+      position: fixed;
+      right: 24px;
+      bottom: 34px;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    .ctrl-action {
+      pointer-events: auto;
+      min-width: 112px;
+      height: 52px;
+      padding: 0 22px;
+      border-radius: 999px;
+      background: rgba(16, 16, 21, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      transition: all 0.2s ease;
+      touch-action: none;
+    }
+
+    .ctrl-action.ready {
+      background: linear-gradient(135deg, rgba(216, 184, 124, 0.92), rgba(182, 144, 82, 0.92));
+      border-color: var(--gold-bright);
+      color: #12100d;
+      box-shadow: 0 10px 30px rgba(216, 184, 124, 0.35);
+      transform: translateY(-2px);
+    }
+
+    .ctrl-action.ready:active {
+      transform: scale(0.95);
+    }
+
+    /* Bottom-center Hint Pill */
+    .hint-pill {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      background: rgba(14, 14, 18, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 26;
+    }
+
+    /* Floating Proximity Prompt */
+    .inspect-prompt {
+      position: fixed;
+      bottom: 72px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 32;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .inspect-prompt.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      pointer-events: auto;
+    }
+
+    .inspect-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      background: rgba(18, 16, 13, 0.88);
+      border: 1px solid var(--gold-soft);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-radius: 999px;
+      color: var(--gold-bright);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 22px var(--gold-glow);
+    }
+
+    .inspect-pill kbd {
+      font-family: var(--font-sans);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(216, 184, 124, 0.18);
+      border: 1px solid rgba(216, 184, 124, 0.45);
+      color: var(--gold-bright);
+    }
+
+    @media (max-width: 720px) {
+      .hint-pill { display: none; }
+      .dpad-cluster {
+        left: 14px;
+        bottom: 16px;
+        grid-template-columns: repeat(3, 46px);
+        grid-template-rows: repeat(3, 46px);
+        gap: 4px;
+      }
+      .ctrl-btn { width: 46px; height: 46px; }
+      .action-cluster { right: 14px; bottom: 26px; }
+      .ctrl-action { min-width: 96px; height: 46px; padding: 0 16px; font-size: 11px; }
+      .progress-wrap { max-width: 120px; }
+    }
+
+    /* =====================================================================
+       4. WELCOME OVERLAY
+       ===================================================================== */
+    .welcome-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 42%, rgba(28, 25, 20, 0.72), rgba(9, 9, 11, 0.94));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+
+    .welcome-overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .welcome-card {
+      width: 100%;
+      max-width: 480px;
+      text-align: center;
+      padding: 44px 36px;
+      background: rgba(18, 18, 22, 0.84);
+      border: 1px solid rgba(216, 184, 124, 0.28);
+      border-radius: 26px;
+      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.75);
+    }
+
+    .welcome-eyebrow {
+      font-size: 11px;
+      letter-spacing: 0.26em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 14px;
+    }
+
+    .welcome-title {
+      font-family: var(--font-serif);
+      font-size: clamp(32px, 5vw, 44px);
+      font-weight: 400;
+      letter-spacing: 0.01em;
+      color: var(--text-primary);
+      margin-bottom: 14px;
+      line-height: 1.15;
+    }
+
+    .welcome-sub {
+      font-size: 14px;
+      line-height: 1.72;
+      color: var(--text-secondary);
+      margin-bottom: 30px;
+    }
+
+    .primary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 13px 30px;
+      background: linear-gradient(135deg, #e6cb94, #c59b57);
+      color: #12100d;
+      border: none;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(216, 184, 124, 0.26);
+      transition: transform 0.16s ease, box-shadow 0.2s ease;
+    }
+
+    .primary-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(216, 184, 124, 0.38);
+    }
+
+    /* =====================================================================
+       5. MODALS (PHOTO LIGHTBOX, CINEMA VIDEO, BIRTHDAY GIFT)
+       ===================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(6, 6, 8, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.3s ease, visibility 0.3s ease;
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .memory-modal {
+      width: 100%;
+      max-width: 820px;
+      max-height: 90vh;
+      background: #131317;
+      border: 1px solid rgba(216, 184, 124, 0.28);
+      border-radius: 22px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      position: relative;
+      box-shadow: 0 32px 100px rgba(0, 0, 0, 0.88);
+      transform: scale(0.95) translateY(10px);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .modal-backdrop.open .memory-modal {
+      transform: scale(1) translateY(0);
+    }
+
+    @media (max-width: 720px) {
+      .memory-modal {
+        grid-template-columns: 1fr;
+        max-height: 92vh;
+        overflow-y: auto;
+      }
+    }
+
+    .modal-media {
+      background: #0a0a0d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 260px;
+    }
+
+    .modal-media img {
+      width: 100%;
+      height: 100%;
+      max-height: 75vh;
+      object-fit: cover;
+      display: block;
+    }
+
+    .modal-info {
+      padding: 34px 30px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .modal-date {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .modal-title {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      font-weight: 400;
+      color: var(--text-primary);
+      line-height: 1.2;
+    }
+
+    .modal-caption {
+      font-size: 14px;
+      line-height: 1.78;
+      color: #cbc6bc;
+      white-space: pre-wrap;
+    }
+
+    /* Video Cinema Modal */
+    .video-modal {
+      width: 100%;
+      max-width: 900px;
+      max-height: 92vh;
+      background: #111115;
+      border: 1px solid rgba(216, 184, 124, 0.3);
+      border-radius: 24px;
+      box-shadow: 0 32px 100px rgba(0, 0, 0, 0.9), 0 0 50px rgba(216, 184, 124, 0.12);
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      transform: scale(0.95) translateY(12px);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .modal-backdrop.open .video-modal {
+      transform: scale(1) translateY(0);
+    }
+
+    .video-stage {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #070709;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .video-stage video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      display: block;
+    }
+
+    .video-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 28px;
+      text-align: center;
+      background: radial-gradient(circle at center, #1f1b15 0%, #09090c 75%);
+    }
+
+    .video-fallback.hidden {
+      display: none;
+    }
+
+    .video-fallback-icon {
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      border: 1px solid var(--gold-soft);
+      background: rgba(216, 184, 124, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--gold-bright);
+    }
+
+    .video-info {
+      padding: 22px 28px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(14, 14, 18, 0.78);
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 5;
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .modal-close:hover {
+      background: rgba(255, 255, 255, 0.18);
+      transform: rotate(90deg);
+    }
+
+    .surprise-modal {
+      width: 100%;
+      max-width: 540px;
+      text-align: center;
+      padding: 46px 36px;
+      border-radius: 28px;
+      background: radial-gradient(circle at top center, #262016 0%, #131317 70%);
+      border: 1px solid rgba(216, 184, 124, 0.44);
+      box-shadow: 0 32px 100px rgba(0, 0, 0, 0.88), 0 0 60px rgba(216, 184, 124, 0.16);
+      position: relative;
+      transform: scale(0.92);
+      transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .modal-backdrop.open .surprise-modal {
+      transform: scale(1);
+    }
+
+    .gift-emoji {
+      font-size: 52px;
+      margin-bottom: 12px;
+      display: inline-block;
+      animation: floatGentle 2.8s ease-in-out infinite;
+    }
+
+    @keyframes floatGentle {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    .surprise-eyebrow {
+      font-size: 11px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 10px;
+    }
+
+    .surprise-title {
+      font-family: var(--font-serif);
+      font-size: 34px;
+      font-weight: 400;
+      margin-bottom: 16px;
+      color: var(--text-primary);
+    }
+
+    .surprise-message {
+      font-size: 15px;
+      line-height: 1.82;
+      color: #d9d4ca;
+      margin-bottom: 28px;
+      white-space: pre-wrap;
+    }
+
+    /* =====================================================================
+       6. CUSTOMIZE DRAWER
+       ===================================================================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 70;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+    .drawer-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      max-width: 420px;
+      background: #121216;
+      border-left: 1px solid rgba(255, 255, 255, 0.1);
+      z-index: 75;
+      transform: translateX(100%);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      padding: 20px 22px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .drawer-header h2 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 22px 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      user-select: text;
+    }
+
+    .drawer-note {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      background: rgba(216, 184, 124, 0.08);
+      border: 1px solid rgba(216, 184, 124, 0.22);
+      padding: 12px 14px;
+      border-radius: 12px;
+    }
+
+    .edit-card {
+      background: #19191f;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .edit-card-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .edit-thumb {
+      width: 58px;
+      height: 58px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #0c0c0f;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
+    }
+
+    .upload-label {
+      display: inline-block;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: rgba(216, 184, 124, 0.15);
+      border: 1px solid rgba(216, 184, 124, 0.35);
+      color: var(--gold);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .upload-label input {
+      display: none;
+    }
+
+    .field-label {
+      font-size: 10px;
+      color: var(--text-secondary);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .field-input, .field-textarea {
+      width: 100%;
+      background: #0f0f13;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 9px 11px;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .field-input:focus, .field-textarea:focus {
+      border-color: var(--gold);
+    }
+
+    .field-textarea {
+      resize: vertical;
+      min-height: 64px;
+      line-height: 1.45;
+    }
+
+    .drawer-footer {
+      padding: 14px 22px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      gap: 10px;
+    }
+
+    .secondary-btn {
+      flex: 1;
+      padding: 11px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Three.js 3D Canvas -->
+  <canvas id="galleryCanvas"></canvas>
+
+  <!-- Confetti Canvas -->
+  <canvas id="confettiCanvas"></canvas>
+
+  <!-- Minimal Top HUD -->
+  <header class="top-bar">
+    <div class="brand-badge">
+      <div class="brand-dot"></div>
+      <span>3D Memory Gallery</span>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-label" id="progressLabel">0 / 7 Visited</div>
+    </div>
+
+    <button class="icon-btn" id="openCustomizeBtn" aria-label="Customize Gallery">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+      <span>Customize</span>
+    </button>
+  </header>
+
+  <!-- Floating Proximity Prompt -->
+  <div class="inspect-prompt" id="inspectPrompt">
+    <button class="inspect-pill" id="inspectPromptBtn">
+      <span id="inspectPromptText">View Memory</span>
+      <kbd>E</kbd>
+    </button>
+  </div>
+
+  <!-- Always-Visible On-Screen Controller (Desktop & Mobile) -->
+  <div class="controls-hud">
+    <div class="dpad-cluster">
+      <button class="ctrl-btn ctrl-up" id="btnUp" aria-label="Move Forward">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+      </button>
+      <button class="ctrl-btn ctrl-left" id="btnLeft" aria-label="Move Left">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+      <div class="ctrl-center-dot"><span></span></div>
+      <button class="ctrl-btn ctrl-right" id="btnRight" aria-label="Move Right">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+      </button>
+      <button class="ctrl-btn ctrl-down" id="btnDown" aria-label="Move Back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </button>
+    </div>
+
+    <div class="action-cluster">
+      <button class="ctrl-action" id="btnInspect" aria-label="Interact">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        <span id="btnInspectLabel">OPEN</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Start / Welcome Overlay -->
+  <div class="welcome-overlay" id="welcomeOverlay">
+    <div class="welcome-card">
+      <div class="welcome-eyebrow">Private 3D Exhibition</div>
+      <h1 class="welcome-title">Happy Birthday</h1>
+      <p class="welcome-sub">
+        Take a quiet walk through this 3D gallery of favorite memories. Step beside any glowing frame, watch the feature film on the back wall, and open the birthday gift waiting in front of it.
+      </p>
+      <button class="primary-btn" id="enterGalleryBtn">
+        <span>Enter Gallery</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+          <polyline points="12 5 19 12 12 19"></polyline>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Exhibit Lightbox Modal -->
+  <div class="modal-backdrop" id="memoryModalBackdrop">
+    <div class="memory-modal" role="dialog" aria-modal="true">
+      <button class="modal-close" id="closeMemoryModal" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <div class="modal-media">
+        <img id="modalImg" src="" alt="Exhibit Memory" />
+      </div>
+      <div class="modal-info">
+        <div class="modal-date" id="modalDate"></div>
+        <h2 class="modal-title" id="modalTitle"></h2>
+        <p class="modal-caption" id="modalCaption"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cinema Video Modal -->
+  <div class="modal-backdrop" id="videoModalBackdrop">
+    <div class="video-modal" role="dialog" aria-modal="true">
+      <button class="modal-close" id="closeVideoModal" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <div class="video-stage">
+        <video id="modalVideoPlayer" controls playsinline preload="metadata"></video>
+        <div class="video-fallback" id="videoFallback">
+          <div class="video-fallback-icon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          </div>
+          <div style="font-family:var(--font-serif); font-size:22px; color:var(--text-primary);">No Video Loaded Yet</div>
+          <div style="font-size:13px; color:var(--text-secondary); max-width:380px; line-height:1.6;">
+            Upload an <strong>.mp4</strong> or <strong>.webm</strong> clip from the <strong>Customize</strong> drawer (top-right gear icon) to preview it live, or place <code>images/birthday.mp4</code> in your project folder when hosting.
+          </div>
+        </div>
+      </div>
+      <div class="video-info">
+        <div class="modal-date" id="videoModalDate"></div>
+        <h2 class="modal-title" id="videoModalTitle" style="font-size:24px;"></h2>
+        <p class="modal-caption" id="videoModalCaption"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Final Birthday Surprise Modal -->
+  <div class="modal-backdrop" id="surpriseModalBackdrop">
+    <div class="surprise-modal" role="dialog" aria-modal="true">
+      <button class="modal-close" id="closeSurpriseModal" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <div class="gift-emoji">🎁</div>
+      <div class="surprise-eyebrow" id="surpriseEyebrow">For You</div>
+      <h2 class="surprise-title" id="surpriseTitle">Happy Birthday!</h2>
+      <p class="surprise-message" id="surpriseMessage"></p>
+      <button class="primary-btn" id="celebrateAgainBtn">Celebrate Again</button>
+    </div>
+  </div>
+
+  <!-- Customize Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="customizeDrawer">
+    <div class="drawer-header">
+      <h2>Customize 3D Gallery</h2>
+      <button class="modal-close" style="position:static;" id="closeDrawerBtn" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-footer">
+      <button class="secondary-btn" id="resetGalleryBtn">Reset Defaults</button>
+      <button class="primary-btn" style="flex:1; padding:11px 14px;" id="saveCloseDrawerBtn">Done</button>
+    </div>
+  </aside>
+
+  <script>
+    /* =====================================================================
+       1. GALLERY DATA & DEFAULT SVG PLACEHOLDERS
+       Replace any `image` with a local path like "images/1.jpg" when hosting
+       on GitHub Pages or Vercel.
+       ===================================================================== */
+    function makePlaceholderSVG(label, subtitle, c1, c2, c3) {
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+          <defs>
+            <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="${c1}" />
+              <stop offset="55%" stop-color="${c2}" />
+              <stop offset="100%" stop-color="${c3}" />
+            </linearGradient>
+            <radialGradient id="glow" cx="50%" cy="38%" r="45%">
+              <stop offset="0%" stop-color="#f7e3ba" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#f7e3ba" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="800" height="600" fill="url(#g)" />
+          <rect width="800" height="600" fill="url(#glow)" />
+          <circle cx="400" cy="240" r="115" fill="none" stroke="#f5e6c8" stroke-opacity="0.22" stroke-width="1.5"/>
+          <circle cx="400" cy="240" r="72" fill="none" stroke="#f5e6c8" stroke-opacity="0.16" stroke-width="1"/>
+          <path d="M90 470 Q 260 340, 440 430 T 740 385 L 800 600 L 0 600 Z" fill="#0d0d10" fill-opacity="0.4"/>
+          <text x="400" y="292" text-anchor="middle" fill="#f7f1e3" font-family="Georgia, serif" font-size="40" letter-spacing="2">${label}</text>
+          <text x="400" y="340" text-anchor="middle" fill="#dfd3bc" font-family="Arial, sans-serif" font-size="18" letter-spacing="5" opacity="0.88">${subtitle}</text>
+        </svg>
+      `;
+      return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg.trim());
+    }
+
+    const DEFAULT_RECIPIENT = {
+      name: "You",
+      title: "Happy Birthday Baeee!",
+      message:
+        "Some people make life a little brighter just by being in it, and you're one of those people. Your laughter, kindness, and the little moments we share make memories worth holding on to. As you step into another beautiful year, I hope life surprises you with endless happiness, unexpected adventures, genuine love, and countless reasons to smile. May you find the courage to chase every dream, the strength to overcome every challenge, and the peace to enjoy every little moment along the way. Stay happy, keep shining, and never stop being you."
+    };
+
+    const GALLERY_DATA = [
+      {
+        id: 1,
+        title: "Hotty Noughty Tusan",
+        date: "Exhibit 01",
+        caption: "Wow, Kya lardka hain. Isse to bohut majaa ayegaa",
+        image: "images/1.png",
+        fallback: makePlaceholderSVG("Memory 01", "THE BEGINNING", "#1f2430", "#2f3241", "#4a3f38")
+      },
+      {
+        id: 2,
+        title: "Jhulonto Balok Tusan",
+        date: "Exhibit 02",
+        caption: "Nunu diya ball atkaiba nki?",
+        image: "images/2.jpg",
+        fallback: makePlaceholderSVG("Memory 02", "GOLDEN HOUR", "#2d1f1d", "#54382d", "#8a6240")
+      },
+      {
+        id: 3,
+        title: "Stylish Boy Tusan",
+        date: "Exhibit 03",
+        caption: "Not gonnable but I will try",
+        image: "images/3.png",
+        fallback: makePlaceholderSVG("Memory 03", "ADVENTURES", "#162426", "#213a3d", "#3d5956")
+      },
+      {
+        id: 4,
+        title: "Owh no",
+        date: "Exhibit 04",
+        caption: "Okay",
+        image: "images/4.jpg",
+        fallback: makePlaceholderSVG("Memory 04", "EVENING LIGHTS", "#191624", "#2e2742", "#4e3c5c")
+      },
+      {
+        id: 5,
+        title: "Chintito Balok Tusan",
+        date: "Exhibit 05",
+        caption: "Ki Vabcho?",
+        image: "images/5.jpg",
+        fallback: makePlaceholderSVG("Memory 05", "PURE JOY", "#2b211a", "#4f3a29", "#7c5e3c")
+      },
+      {
+        id: 6,
+        title: "Love u man",
+        date: "Exhibit 06",
+        caption: "God Bless U <3",
+        image: "images/6.png",
+        fallback: makePlaceholderSVG("Memory 06", "WHAT'S NEXT", "#1b1d24", "#2e313d", "#5e503c")
+      }
+    ];
+
+    const VIDEO_EXHIBIT = {
+      id: "video-feature",
+      title: "Happy Birthday Man",
+      subtitle: "Press Play",
+      src: "images/video.mp4",
+      caption: "Matha nostu video banaichilam eda"
+    };
+
+    let galleryItems = GALLERY_DATA.map((item) => ({ ...item }));
+    let videoExhibit = { ...VIDEO_EXHIBIT };
+    let videoBlobUrl = null;
+    let birthdayInfo = { ...DEFAULT_RECIPIENT };
+    const visitedIds = new Set();
+    const TOTAL_EXHIBITS = galleryItems.length + 1; // 6 images + 1 video board
+
+    /* =====================================================================
+       2. THREE.JS SCENE, RENDERER & LIGHTING
+       ===================================================================== */
+    const canvas = document.getElementById("galleryCanvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x09090b);
+    scene.fog = new THREE.FogExp2(0x09090b, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 120);
+
+    const hemiLight = new THREE.HemisphereLight(0xf3e4c6, 0x16161b, 0.55);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffebd0, 0.45);
+    dirLight.position.set(4, 10, 6);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    scene.add(dirLight);
+
+    /* =====================================================================
+       3. ARCHITECTURAL 3D GALLERY HALL (BACK WALL AT z = -25)
+       ===================================================================== */
+    const HALL_WIDTH = 10.6;
+    const HALL_HEIGHT = 6.2;
+    const START_Z = 5;
+    const END_Z = -25;
+    const HALL_LENGTH = START_Z - END_Z; // 30
+    const HALF_W = HALL_WIDTH / 2;
+    const CENTER_Z = (START_Z + END_Z) / 2; // -10
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x17171c, roughness: 0.88, metalness: 0.08 });
+    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x0f0f13, roughness: 0.92, metalness: 0.05 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x131318, roughness: 0.2, metalness: 0.52 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd8b87c, roughness: 0.28, metalness: 0.84 });
+    const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0d0d11, roughness: 0.5, metalness: 0.4 });
+
+    // Reflective dark slate floor
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_WIDTH, HALL_LENGTH), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, CENTER_Z);
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const gridHelper = new THREE.GridHelper(HALL_LENGTH, 15, 0x26262e, 0x1c1c22);
+    gridHelper.position.set(0, 0.005, CENTER_Z);
+    scene.add(gridHelper);
+
+    // Ceiling
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALL_WIDTH, HALL_LENGTH), ceilingMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, HALL_HEIGHT, CENTER_Z);
+    scene.add(ceiling);
+
+    // Side & End Walls
+    const sideWallGeo = new THREE.PlaneGeometry(HALL_LENGTH, HALL_HEIGHT);
+    const leftWall = new THREE.Mesh(sideWallGeo, wallMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-HALF_W, HALL_HEIGHT / 2, CENTER_Z);
+    leftWall.receiveShadow = true;
+    scene.add(leftWall);
+
+    const rightWall = new THREE.Mesh(sideWallGeo, wallMat);
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.set(HALF_W, HALL_HEIGHT / 2, CENTER_Z);
+    rightWall.receiveShadow = true;
+    scene.add(rightWall);
+
+    const endWallGeo = new THREE.PlaneGeometry(HALL_WIDTH, HALL_HEIGHT);
+    const farWall = new THREE.Mesh(endWallGeo, wallMat);
+    farWall.position.set(0, HALL_HEIGHT / 2, END_Z);
+    farWall.receiveShadow = true;
+    scene.add(farWall);
+
+    const backWall = new THREE.Mesh(endWallGeo, wallMat);
+    backWall.rotation.y = Math.PI;
+    backWall.position.set(0, HALL_HEIGHT / 2, START_Z);
+    scene.add(backWall);
+
+    // Subtle golden baseboard trim
+    const baseGeoSide = new THREE.BoxGeometry(0.08, 0.14, HALL_LENGTH);
+    [-HALF_W + 0.04, HALF_W - 0.04].forEach((x) => {
+      const trim = new THREE.Mesh(baseGeoSide, goldMat);
+      trim.position.set(x, 0.07, CENTER_Z);
+      scene.add(trim);
+    });
+    const farTrim = new THREE.Mesh(new THREE.BoxGeometry(HALL_WIDTH, 0.14, 0.08), goldMat);
+    farTrim.position.set(0, 0.07, END_Z + 0.04);
+    scene.add(farTrim);
+
+    // Recessed ceiling light fixtures
+    const fixtureMat = new THREE.MeshBasicMaterial({ color: 0xf7e1b5 });
+    for (let z = 0; z >= END_Z + 4; z -= 6.2) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.14), fixtureMat);
+      strip.position.set(0, HALL_HEIGHT - 0.03, z);
+      scene.add(strip);
+    }
+
+    /* =====================================================================
+       4. 6 FRAMED 3D EXHIBITS (3 LEFT, 3 RIGHT)
+       ===================================================================== */
+    const exhibitObjects = [];
+    const clickableMeshes = [];
+
+    function createTextureFromSrc(src, fallbackSrc, onLoad) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        const tex = new THREE.Texture(img);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.needsUpdate = true;
+        onLoad(tex, img.src);
+      };
+      img.onerror = () => {
+        if (fallbackSrc && img.src !== fallbackSrc) {
+          img.src = fallbackSrc;
+        }
+      };
+      img.src = src;
+    }
+
+    const FRAME_W = 2.85;
+    const FRAME_H = 2.1;
+    const Z_POSITIONS = [-2, -8.5, -15];
+
+    galleryItems.forEach((item, idx) => {
+      const isLeft = idx < 3;
+      const row = idx % 3;
+      const z = Z_POSITIONS[row];
+      const x = isLeft ? -HALF_W + 0.06 : HALF_W - 0.06;
+      const rotY = isLeft ? Math.PI / 2 : -Math.PI / 2;
+
+      const group = new THREE.Group();
+      group.position.set(x, 2.35, z);
+      group.rotation.y = rotY;
+      scene.add(group);
+
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x3b3428,
+        roughness: 0.35,
+        metalness: 0.78,
+        emissive: 0x000000
+      });
+      const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(FRAME_W + 0.24, FRAME_H + 0.24, 0.1), frameMat);
+      frameMesh.castShadow = true;
+      group.add(frameMesh);
+
+      const matMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(FRAME_W + 0.08, FRAME_H + 0.08, 0.115),
+        new THREE.MeshStandardMaterial({ color: 0xece6da, roughness: 0.9 })
+      );
+      group.add(matMesh);
+
+      const artMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.45,
+        metalness: 0.05
+      });
+      const artMesh = new THREE.Mesh(new THREE.PlaneGeometry(FRAME_W - 0.06, FRAME_H - 0.06), artMat);
+      artMesh.position.z = 0.065;
+      artMesh.userData = { type: "frame", index: idx };
+      group.add(artMesh);
+      clickableMeshes.push(artMesh);
+
+      const plaqueMat = new THREE.MeshStandardMaterial({
+        color: 0x1e1d22,
+        roughness: 0.4,
+        metalness: 0.6,
+        emissive: 0xd8b87c,
+        emissiveIntensity: 0.12
+      });
+      const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.05), plaqueMat);
+      plaque.position.set(0, -FRAME_H / 2 - 0.42, 0.03);
+      group.add(plaque);
+
+      const spot = new THREE.SpotLight(0xffe1ae, 2.2, 12, Math.PI / 4.2, 0.6, 1.5);
+      spot.position.set(isLeft ? -HALF_W + 2.3 : HALF_W - 2.3, HALL_HEIGHT - 0.1, z);
+      spot.target = artMesh;
+      scene.add(spot);
+
+      const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.16, 12), darkTrimMat);
+      bulb.position.copy(spot.position);
+      scene.add(bulb);
+
+      createTextureFromSrc(item.image, item.fallback, (tex, resolvedSrc) => {
+        artMat.map = tex;
+        artMat.needsUpdate = true;
+        item.resolvedImage = resolvedSrc;
+      });
+
+      exhibitObjects.push({
+        idx,
+        group,
+        frameMat,
+        artMat,
+        plaqueMat,
+        spot,
+        worldPos: new THREE.Vector3(isLeft ? -HALF_W + 1.85 : HALF_W - 1.85, 0, z)
+      });
+    });
+
+    /* =====================================================================
+       5. 16:9 CINEMA VIDEO BOARD MOUNTED ON BACK WALL (BEHIND GIFT BOX)
+       ===================================================================== */
+    const VIDEO_Z = -24.75; // Right on the back wall (END_Z = -25)
+    const VIDEO_W = 5.4;
+    const VIDEO_H = 3.04; // 16:9
+
+    const videoGroup = new THREE.Group();
+    videoGroup.position.set(0, 3.85, VIDEO_Z); // Elevated nicely above the gift box pedestal
+    scene.add(videoGroup);
+
+    // Matte-black cinema bezel frame with gold edge trim
+    const videoFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1a1f,
+      roughness: 0.32,
+      metalness: 0.72,
+      emissive: 0x000000
+    });
+    const videoBezel = new THREE.Mesh(new THREE.BoxGeometry(VIDEO_W + 0.32, VIDEO_H + 0.32, 0.16), videoFrameMat);
+    videoBezel.castShadow = true;
+    videoGroup.add(videoBezel);
+
+    const videoGoldBorder = new THREE.Mesh(new THREE.BoxGeometry(VIDEO_W + 0.4, VIDEO_H + 0.4, 0.08), goldMat);
+    videoGoldBorder.position.z = -0.05;
+    videoGroup.add(videoGoldBorder);
+
+    // Glowing plaque below the cinema screen
+    const videoPlaqueMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1d22,
+      roughness: 0.4,
+      metalness: 0.6,
+      emissive: 0xd8b87c,
+      emissiveIntensity: 0.25
+    });
+    const videoPlaque = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.28, 0.06), videoPlaqueMat);
+    videoPlaque.position.set(0, -VIDEO_H / 2 - 0.36, 0.04);
+    videoGroup.add(videoPlaque);
+
+    function makeVideoPosterTexture(titleText, subtitleText) {
+      const c = document.createElement("canvas");
+      c.width = 960;
+      c.height = 540;
+      const ctx = c.getContext("2d");
+
+      const grad = ctx.createLinearGradient(0, 0, 960, 540);
+      grad.addColorStop(0, "#171411");
+      grad.addColorStop(0.5, "#261f16");
+      grad.addColorStop(1, "#0f0f14");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 960, 540);
+
+      const rad = ctx.createRadialGradient(480, 235, 20, 480, 235, 220);
+      rad.addColorStop(0, "rgba(216, 184, 124, 0.34)");
+      rad.addColorStop(1, "rgba(216, 184, 124, 0)");
+      ctx.fillStyle = rad;
+      ctx.fillRect(0, 0, 960, 540);
+
+      ctx.beginPath();
+      ctx.arc(480, 235, 64, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(18, 16, 14, 0.78)";
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "#d8b87c";
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(466, 208);
+      ctx.lineTo(510, 235);
+      ctx.lineTo(466, 262);
+      ctx.closePath();
+      ctx.fillStyle = "#f2d59a";
+      ctx.fill();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#d8b87c";
+      ctx.font = "600 18px Inter, Arial, sans-serif";
+      ctx.fillText(String(subtitleText || "PRESS PLAY").toUpperCase(), 480, 355);
+
+      ctx.fillStyle = "#f5f2eb";
+      ctx.font = "400 44px Georgia, serif";
+      ctx.fillText(titleText || "A Special Message", 480, 415);
+
+      ctx.fillStyle = "rgba(245, 242, 235, 0.6)";
+      ctx.font = "500 15px Inter, Arial, sans-serif";
+      ctx.fillText("PLAY FILM  •  CLICK OR PRESS E", 480, 462);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    const videoScreenMat = new THREE.MeshStandardMaterial({
+      map: makeVideoPosterTexture(videoExhibit.title, videoExhibit.subtitle),
+      emissive: 0x1a140b,
+      emissiveIntensity: 0.45,
+      roughness: 0.28,
+      metalness: 0.1
+    });
+    const videoScreenMesh = new THREE.Mesh(new THREE.PlaneGeometry(VIDEO_W, VIDEO_H), videoScreenMat);
+    videoScreenMesh.position.z = 0.09;
+    videoScreenMesh.userData = { type: "video" };
+    videoGroup.add(videoScreenMesh);
+    clickableMeshes.push(videoScreenMesh);
+
+    const videoSpot = new THREE.SpotLight(0xffe1ae, 2.8, 16, Math.PI / 3.4, 0.55, 1.2);
+    videoSpot.position.set(0, HALL_HEIGHT - 0.1, VIDEO_Z + 4.8);
+    videoSpot.target = videoScreenMesh;
+    scene.add(videoSpot);
+
+    /* =====================================================================
+       6. FINAL BIRTHDAY GIFT PEDESTAL (IN FRONT OF THE VIDEO BOARD)
+       ===================================================================== */
+    const GIFT_Z = -19.2;
+    const giftGroup = new THREE.Group();
+    giftGroup.position.set(0, 0, GIFT_Z);
+    scene.add(giftGroup);
+
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.05, 1.2, 0.95, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1b1b22, roughness: 0.3, metalness: 0.5 })
+    );
+    pedestal.position.y = 0.475;
+    pedestal.receiveShadow = true;
+    giftGroup.add(pedestal);
+
+    const pedRing = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.03, 16, 48), goldMat);
+    pedRing.rotation.x = Math.PI / 2;
+    pedRing.position.y = 0.95;
+    giftGroup.add(pedRing);
+
+    const giftBoxPivot = new THREE.Group();
+    giftBoxPivot.position.y = 1.45;
+    giftGroup.add(giftBoxPivot);
+
+    const boxBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.92, 0.82, 0.92),
+      new THREE.MeshStandardMaterial({ color: 0x1e1d20, roughness: 0.38, metalness: 0.45 })
+    );
+    boxBody.castShadow = true;
+    boxBody.userData = { type: "gift" };
+    giftBoxPivot.add(boxBody);
+    clickableMeshes.push(boxBody);
+
+    const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xd8b87c, roughness: 0.25, metalness: 0.85 });
+    const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.84, 0.16), ribbonMat);
+    const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.84, 0.94), ribbonMat);
+    giftBoxPivot.add(rib1, rib2);
+
+    const lidPivot = new THREE.Group();
+    lidPivot.position.set(0, 0.41, -0.46);
+    giftBoxPivot.add(lidPivot);
+
+    const lidMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.02, 0.19, 1.02),
+      new THREE.MeshStandardMaterial({ color: 0x2a2621, roughness: 0.3, metalness: 0.55 })
+    );
+    lidMesh.position.set(0, 0.08, 0.46);
+    lidMesh.castShadow = true;
+    lidPivot.add(lidMesh);
+
+    const bow1 = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.038, 12, 24), ribbonMat);
+    bow1.position.set(-0.13, 0.23, 0.46);
+    bow1.rotation.y = 0.5;
+    const bow2 = bow1.clone();
+    bow2.position.x = 0.13;
+    bow2.rotation.y = -0.5;
+    lidPivot.add(bow1, bow2);
+
+    const giftSpot = new THREE.SpotLight(0xffdca3, 3.2, 14, Math.PI / 5, 0.55, 1.2);
+    giftSpot.position.set(0, HALL_HEIGHT - 0.1, GIFT_Z + 1.8);
+    giftSpot.target = giftGroup;
+    scene.add(giftSpot);
+
+    const beamCone = new THREE.Mesh(
+      new THREE.ConeGeometry(2.3, HALL_HEIGHT - 0.3, 32, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xf2d194,
+        transparent: true,
+        opacity: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    beamCone.position.set(0, (HALL_HEIGHT - 0.3) / 2, GIFT_Z);
+    scene.add(beamCone);
+
+    let giftOpened = false;
+    let lidOpenProgress = 0;
+
+    /* =====================================================================
+       7. FLOATING GOLDEN DUST MOTES
+       ===================================================================== */
+    const dustCount = 240;
+    const dustGeo = new THREE.BufferGeometry();
+    const dustPositions = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      dustPositions[i * 3] = (Math.random() - 0.5) * (HALL_WIDTH - 0.8);
+      dustPositions[i * 3 + 1] = 0.4 + Math.random() * (HALL_HEIGHT - 0.8);
+      dustPositions[i * 3 + 2] = END_Z + 1 + Math.random() * (HALL_LENGTH - 2);
+    }
+    dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+    const dustMat = new THREE.PointsMaterial({
+      color: 0xf5dfb0,
+      size: 0.055,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false
+    });
+    scene.add(new THREE.Points(dustGeo, dustMat));
+
+    /* =====================================================================
+       8. ARTICULATED MINIMALIST 3D CHARACTER
+       ===================================================================== */
+    const player = new THREE.Group();
+    player.position.set(0, 0, 2.2);
+    player.rotation.y = Math.PI;
+    scene.add(player);
+
+    const coatMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd1, roughness: 0.72, metalness: 0.06 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x24242b, roughness: 0.65, metalness: 0.15 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2e8db, roughness: 0.6, metalness: 0.05 });
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.88, 16), coatMat);
+    torso.position.y = 1.05;
+    torso.castShadow = true;
+    player.add(torso);
+
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.055, 12, 24), goldMat);
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.y = 1.5;
+    player.add(scarf);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 20), skinMat);
+    head.position.y = 1.76;
+    head.castShadow = true;
+    player.add(head);
+
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.232, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      darkMat
+    );
+    hair.position.set(0, 1.79, -0.02);
+    player.add(hair);
+
+    function makeLimb(x, y, geo, mat, offsetY) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y, 0);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.y = offsetY;
+      mesh.castShadow = true;
+      pivot.add(mesh);
+      player.add(pivot);
+      return pivot;
+    }
+
+    const leftArm = makeLimb(-0.31, 1.42, new THREE.CylinderGeometry(0.065, 0.055, 0.62, 12), coatMat, -0.26);
+    const rightArm = makeLimb(0.31, 1.42, new THREE.CylinderGeometry(0.065, 0.055, 0.62, 12), coatMat, -0.26);
+    const leftLeg = makeLimb(-0.13, 0.62, new THREE.CylinderGeometry(0.075, 0.065, 0.62, 12), darkMat, -0.31);
+    const rightLeg = makeLimb(0.13, 0.62, new THREE.CylinderGeometry(0.075, 0.065, 0.62, 12), darkMat, -0.31);
+
+    /* =====================================================================
+       9. INPUT (KEYBOARD + ALWAYS-VISIBLE MOUSE/TOUCH D-PAD), ORBIT & RAYCAST
+       ===================================================================== */
+    const input = { forward: false, back: false, left: false, right: false };
+    let galleryEntered = false;
+    let modalOpen = false;
+    let drawerOpen = false;
+    let activeTarget = null;
+
+    let camYaw = 0;
+    let camPitch = 0.22;
+    let isDragging = false;
+    let pointerDownPos = { x: 0, y: 0 };
+    let lastPointer = { x: 0, y: 0 };
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!galleryEntered || modalOpen || drawerOpen) return;
+      isDragging = true;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      lastPointer = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastPointer.x;
+      const dy = e.clientY - lastPointer.y;
+      lastPointer = { x: e.clientX, y: e.clientY };
+      camYaw -= dx * 0.0045;
+      camPitch = Math.max(0.08, Math.min(0.55, camPitch + dy * 0.0035));
+    });
+
+    window.addEventListener("pointerup", (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (moveDist < 6) {
+        handleCanvasClick(e.clientX, e.clientY);
+      }
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    function handleCanvasClick(clientX, clientY) {
+      ndc.x = (clientX / window.innerWidth) * 2 - 1;
+      ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      if (hits.length > 0 && hits[0].distance < 22) {
+        openExhibitOrGift(hits[0].object.userData);
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (drawerOpen) return;
+      if (e.key === "Escape") { closeAllModals(); return; }
+      if (!galleryEntered) {
+        if (e.key === "Enter" || e.key === " ") enterGallery();
+        return;
+      }
+      if (modalOpen) {
+        if (e.key === "Enter" || e.key === " ") closeAllModals();
+        return;
+      }
+      if (e.key === "w" || e.key === "W" || e.key === "ArrowUp") input.forward = true;
+      if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") input.back = true;
+      if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") input.left = true;
+      if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") input.right = true;
+      if (e.key === "e" || e.key === "E" || e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        if (activeTarget) openExhibitOrGift(activeTarget);
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "w" || e.key === "W" || e.key === "ArrowUp") input.forward = false;
+      if (e.key === "s" || e.key === "S" || e.key === "ArrowDown") input.back = false;
+      if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") input.left = false;
+      if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") input.right = false;
+    });
+
+    // Robust mouse + touch hold bindings for D-Pad buttons
+    function bindHold(id, key) {
+      const el = document.getElementById(id);
+      const start = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!galleryEntered) enterGallery();
+        if (!modalOpen && !drawerOpen) {
+          input[key] = true;
+          el.classList.add("active");
+        }
+      };
+      const end = (e) => {
+        e.preventDefault();
+        input[key] = false;
+        el.classList.remove("active");
+      };
+      el.addEventListener("mousedown", start);
+      el.addEventListener("mouseup", end);
+      el.addEventListener("mouseleave", end);
+      el.addEventListener("touchstart", start, { passive: false });
+      el.addEventListener("touchend", end, { passive: false });
+      el.addEventListener("touchcancel", end, { passive: false });
+    }
+    bindHold("btnUp", "forward");
+    bindHold("btnDown", "back");
+    bindHold("btnLeft", "left");
+    bindHold("btnRight", "right");
+
+    /* =====================================================================
+       10. UI MODALS, PROGRESS & CUSTOMIZE DRAWER
+       ===================================================================== */
+    const welcomeOverlay = document.getElementById("welcomeOverlay");
+    const memoryModalBackdrop = document.getElementById("memoryModalBackdrop");
+    const videoModalBackdrop = document.getElementById("videoModalBackdrop");
+    const modalVideoPlayer = document.getElementById("modalVideoPlayer");
+    const videoFallback = document.getElementById("videoFallback");
+    const surpriseModalBackdrop = document.getElementById("surpriseModalBackdrop");
+    const inspectPrompt = document.getElementById("inspectPrompt");
+    const inspectPromptText = document.getElementById("inspectPromptText");
+    const btnInspect = document.getElementById("btnInspect");
+    const btnInspectLabel = document.getElementById("btnInspectLabel");
+    const progressFill = document.getElementById("progressFill");
+    const progressLabel = document.getElementById("progressLabel");
+
+    function updateProgressHUD() {
+      const pct = (visitedIds.size / TOTAL_EXHIBITS) * 100;
+      progressFill.style.width = `${pct.toFixed(0)}%`;
+      progressLabel.textContent = `${visitedIds.size} / ${TOTAL_EXHIBITS} Visited`;
+    }
+
+    function enterGallery() {
+      galleryEntered = true;
+      welcomeOverlay.classList.add("hidden");
+    }
+    document.getElementById("enterGalleryBtn").addEventListener("click", enterGallery);
+
+    function openExhibitOrGift(target) {
+      if (!target || modalOpen) return;
+      input.forward = input.back = input.left = input.right = false;
+      modalOpen = true;
+
+      if (target.type === "frame") {
+        const item = galleryItems[target.index];
+        visitedIds.add(item.id);
+        updateProgressHUD();
+        document.getElementById("modalImg").src = item.resolvedImage || item.image || item.fallback;
+        document.getElementById("modalDate").textContent = item.date;
+        document.getElementById("modalTitle").textContent = item.title;
+        document.getElementById("modalCaption").textContent = item.caption;
+        memoryModalBackdrop.classList.add("open");
+      } else if (target.type === "video") {
+        visitedIds.add(videoExhibit.id);
+        updateProgressHUD();
+        document.getElementById("videoModalDate").textContent = videoExhibit.subtitle;
+        document.getElementById("videoModalTitle").textContent = videoExhibit.title;
+        document.getElementById("videoModalCaption").textContent = videoExhibit.caption;
+
+        const src = videoBlobUrl || videoExhibit.src;
+        if (src) {
+          videoFallback.classList.add("hidden");
+          modalVideoPlayer.src = src;
+          modalVideoPlayer.onerror = () => videoFallback.classList.remove("hidden");
+          modalVideoPlayer.onloadeddata = () => videoFallback.classList.add("hidden");
+        } else {
+          videoFallback.classList.remove("hidden");
+        }
+        videoModalBackdrop.classList.add("open");
+      } else if (target.type === "gift") {
+        giftOpened = true;
+        document.getElementById("surpriseEyebrow").textContent = `For ${birthdayInfo.name}`;
+        document.getElementById("surpriseTitle").textContent = birthdayInfo.title;
+        document.getElementById("surpriseMessage").textContent = birthdayInfo.message;
+        surpriseModalBackdrop.classList.add("open");
+        launchConfetti();
+      }
+    }
+
+    function closeAllModals() {
+      memoryModalBackdrop.classList.remove("open");
+      videoModalBackdrop.classList.remove("open");
+      surpriseModalBackdrop.classList.remove("open");
+      modalVideoPlayer.pause();
+      modalOpen = false;
+    }
+
+    document.getElementById("inspectPromptBtn").addEventListener("click", () => { if (activeTarget) openExhibitOrGift(activeTarget); });
+    btnInspect.addEventListener("click", () => { if (activeTarget) openExhibitOrGift(activeTarget); });
+    btnInspect.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (activeTarget) openExhibitOrGift(activeTarget);
+    }, { passive: false });
+
+    document.getElementById("closeMemoryModal").addEventListener("click", closeAllModals);
+    document.getElementById("closeVideoModal").addEventListener("click", closeAllModals);
+    document.getElementById("closeSurpriseModal").addEventListener("click", closeAllModals);
+    memoryModalBackdrop.addEventListener("click", (e) => { if (e.target === memoryModalBackdrop) closeAllModals(); });
+    videoModalBackdrop.addEventListener("click", (e) => { if (e.target === videoModalBackdrop) closeAllModals(); });
+    surpriseModalBackdrop.addEventListener("click", (e) => { if (e.target === surpriseModalBackdrop) closeAllModals(); });
+    document.getElementById("celebrateAgainBtn").addEventListener("click", launchConfetti);
+
+    // Customize Drawer
+    const drawer = document.getElementById("customizeDrawer");
+    const drawerBackdrop = document.getElementById("drawerBackdrop");
+    const drawerBody = document.getElementById("drawerBody");
+
+    function openDrawer() {
+      drawerOpen = true;
+      input.forward = input.back = input.left = input.right = false;
+      renderDrawer();
+      drawer.classList.add("open");
+      drawerBackdrop.classList.add("open");
+    }
+    function closeDrawer() {
+      drawerOpen = false;
+      drawer.classList.remove("open");
+      drawerBackdrop.classList.remove("open");
+    }
+
+    document.getElementById("openCustomizeBtn").addEventListener("click", openDrawer);
+    document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer);
+    document.getElementById("saveCloseDrawerBtn").addEventListener("click", closeDrawer);
+    drawerBackdrop.addEventListener("click", closeDrawer);
+
+    document.getElementById("resetGalleryBtn").addEventListener("click", () => {
+      galleryItems = GALLERY_DATA.map((i) => ({ ...i }));
+      videoExhibit = { ...VIDEO_EXHIBIT };
+      videoBlobUrl = null;
+      birthdayInfo = { ...DEFAULT_RECIPIENT };
+      galleryItems.forEach((item, idx) => {
+        createTextureFromSrc(item.image, item.fallback, (tex, resolvedSrc) => {
+          exhibitObjects[idx].artMat.map = tex;
+          exhibitObjects[idx].artMat.needsUpdate = true;
+          item.resolvedImage = resolvedSrc;
+        });
+      });
+      videoScreenMat.map = makeVideoPosterTexture(videoExhibit.title, videoExhibit.subtitle);
+      videoScreenMat.needsUpdate = true;
+      renderDrawer();
+    });
+
+    function escapeAttr(str) { return String(str).replace(/"/g, "&quot;"); }
+    function escapeHtml(str) { return String(str).replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+    function renderDrawer() {
+      drawerBody.innerHTML = "";
+      const note = document.createElement("div");
+      note.className = "drawer-note";
+      note.textContent = "Upload photos for the 6 wall frames or an .mp4/.webm clip for the back-wall Cinema Video Board to preview live in 3D. For permanent hosting, put your files in images/ and update GALLERY_DATA & VIDEO_EXHIBIT inside this HTML.";
+      drawerBody.appendChild(note);
+
+      galleryItems.forEach((item, idx) => {
+        const card = document.createElement("div");
+        card.className = "edit-card";
+        card.innerHTML = `
+          <div class="edit-card-top">
+            <img class="edit-thumb" src="${item.resolvedImage || item.fallback}" alt="Thumb ${idx + 1}" />
+            <div style="display:flex; flex-direction:column; gap:6px; flex:1;">
+              <div class="field-label">${idx < 3 ? "Left Wall" : "Right Wall"} • #${idx + 1}</div>
+              <label class="upload-label">
+                Upload Photo
+                <input type="file" accept="image/*" data-idx="${idx}" />
+              </label>
+            </div>
+          </div>
+          <input class="field-input" type="text" value="${escapeAttr(item.title)}" data-field="title" data-idx="${idx}" placeholder="Title" />
+          <input class="field-input" type="text" value="${escapeAttr(item.date)}" data-field="date" data-idx="${idx}" placeholder="Date / Exhibit" />
+          <textarea class="field-textarea" data-field="caption" data-idx="${idx}" placeholder="Caption...">${escapeHtml(item.caption)}</textarea>
+        `;
+        drawerBody.appendChild(card);
+      });
+
+      const videoCard = document.createElement("div");
+      videoCard.className = "edit-card";
+      videoCard.innerHTML = `
+        <div class="field-label" style="color:var(--gold);">Back-Wall Cinema Video Board</div>
+        <label class="upload-label" style="text-align:center;">
+          Upload Video (.mp4 / .webm)
+          <input type="file" accept="video/mp4,video/webm,video/*" id="uploadVideoInput" />
+        </label>
+        <input class="field-input" type="text" id="editVideoTitle" value="${escapeAttr(videoExhibit.title)}" placeholder="Video Title" />
+        <input class="field-input" type="text" id="editVideoSubtitle" value="${escapeAttr(videoExhibit.subtitle)}" placeholder="Subtitle (e.g. Press Play)" />
+        <textarea class="field-textarea" id="editVideoCaption" placeholder="Video caption...">${escapeHtml(videoExhibit.caption)}</textarea>
+      `;
+      drawerBody.appendChild(videoCard);
+
+      const giftCard = document.createElement("div");
+      giftCard.className = "edit-card";
+      giftCard.innerHTML = `
+        <div class="field-label" style="color:var(--gold);">Final Birthday Letter</div>
+        <input class="field-input" type="text" id="editName" value="${escapeAttr(birthdayInfo.name)}" placeholder="Recipient's Name" />
+        <input class="field-input" type="text" id="editGiftTitle" value="${escapeAttr(birthdayInfo.title)}" placeholder="Happy Birthday!" />
+        <textarea class="field-textarea" id="editGiftMsg" style="min-height:110px;">${escapeHtml(birthdayInfo.message)}</textarea>
+      `;
+      drawerBody.appendChild(giftCard);
+
+      drawerBody.querySelectorAll('input[type="file"][data-idx]').forEach((inp) => {
+        inp.addEventListener("change", (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const idx = Number(e.target.dataset.idx);
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            galleryItems[idx].image = ev.target.result;
+            galleryItems[idx].resolvedImage = ev.target.result;
+            createTextureFromSrc(ev.target.result, galleryItems[idx].fallback, (tex) => {
+              exhibitObjects[idx].artMat.map = tex;
+              exhibitObjects[idx].artMat.needsUpdate = true;
+            });
+            renderDrawer();
+          };
+          reader.readAsDataURL(file);
+        });
+      });
+
+      document.getElementById("uploadVideoInput").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
+        videoBlobUrl = URL.createObjectURL(file);
+        const liveVid = document.createElement("video");
+        liveVid.src = videoBlobUrl;
+        liveVid.muted = true;
+        liveVid.loop = true;
+        liveVid.playsInline = true;
+        liveVid.play().catch(() => {});
+        const vTex = new THREE.VideoTexture(liveVid);
+        vTex.encoding = THREE.sRGBEncoding;
+        videoScreenMat.map = vTex;
+        videoScreenMat.needsUpdate = true;
+      });
+
+      document.getElementById("editVideoTitle").addEventListener("input", (e) => {
+        videoExhibit.title = e.target.value;
+        if (!videoBlobUrl) {
+          videoScreenMat.map = makeVideoPosterTexture(videoExhibit.title, videoExhibit.subtitle);
+          videoScreenMat.needsUpdate = true;
+        }
+      });
+      document.getElementById("editVideoSubtitle").addEventListener("input", (e) => {
+        videoExhibit.subtitle = e.target.value;
+        if (!videoBlobUrl) {
+          videoScreenMat.map = makeVideoPosterTexture(videoExhibit.title, videoExhibit.subtitle);
+          videoScreenMat.needsUpdate = true;
+        }
+      });
+      document.getElementById("editVideoCaption").addEventListener("input", (e) => {
+        videoExhibit.caption = e.target.value;
+      });
+
+      drawerBody.querySelectorAll("[data-field]").forEach((el) => {
+        el.addEventListener("input", (e) => {
+          galleryItems[Number(e.target.dataset.idx)][e.target.dataset.field] = e.target.value;
+        });
+      });
+
+      document.getElementById("editName").addEventListener("input", (e) => { birthdayInfo.name = e.target.value; });
+      document.getElementById("editGiftTitle").addEventListener("input", (e) => { birthdayInfo.title = e.target.value; });
+      document.getElementById("editGiftMsg").addEventListener("input", (e) => { birthdayInfo.message = e.target.value; });
+    }
+
+    /* =====================================================================
+       11. SOFT GOLDEN CONFETTI BURST
+       ===================================================================== */
+    const confettiCanvas = document.getElementById("confettiCanvas");
+    const cCtx = confettiCanvas.getContext("2d");
+    let confettiParticles = [];
+    const COLORS = ["#ebd09b", "#f5f2eb", "#cfa45d", "#d8b87c", "#9e814a"];
+
+    function resizeConfetti() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      confettiCanvas.width = Math.floor(window.innerWidth * dpr);
+      confettiCanvas.height = Math.floor(window.innerHeight * dpr);
+      cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeConfetti();
+
+    function launchConfetti() {
+      for (let i = 0; i < 130; i++) {
+        confettiParticles.push({
+          x: window.innerWidth * 0.5 + (Math.random() - 0.5) * 180,
+          y: window.innerHeight * 0.42 + (Math.random() - 0.5) * 60,
+          vx: (Math.random() - 0.5) * 9.5,
+          vy: -4.5 - Math.random() * 8.5,
+          size: 4 + Math.random() * 6,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.24,
+          life: 1
+        });
+      }
+    }
+
+    function updateConfetti() {
+      cCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      for (let i = confettiParticles.length - 1; i >= 0; i--) {
+        const p = confettiParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.16;
+        p.vx *= 0.99;
+        p.rot += p.vRot;
+        p.life -= 0.0055;
+        if (p.life <= 0 || p.y > window.innerHeight + 20) {
+          confettiParticles.splice(i, 1);
+          continue;
+        }
+        cCtx.save();
+        cCtx.translate(p.x, p.y);
+        cCtx.rotate(p.rot);
+        cCtx.globalAlpha = Math.max(0, p.life);
+        cCtx.fillStyle = p.color;
+        cCtx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.6);
+        cCtx.restore();
+      }
+    }
+
+    /* =====================================================================
+       12. ANIMATION LOOP & RESIZE
+       ===================================================================== */
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      resizeConfetti();
+    });
+
+    let lastTime = performance.now();
+    let walkTime = 0;
+    const desiredCamPos = new THREE.Vector3();
+    const lookTarget = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      let moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      let moveZ = (input.back ? 1 : 0) - (input.forward ? 1 : 0);
+      const isMoving = galleryEntered && !modalOpen && !drawerOpen && (moveX !== 0 || moveZ !== 0);
+
+      if (isMoving) {
+        const len = Math.hypot(moveX, moveZ);
+        moveX /= len;
+        moveZ /= len;
+
+        const sinY = Math.sin(camYaw);
+        const cosY = Math.cos(camYaw);
+        const worldDX = moveX * cosY + moveZ * sinY;
+        const worldDZ = -moveX * sinY + moveZ * cosY;
+
+        const speed = 4.6;
+        player.position.x += worldDX * speed * dt;
+        player.position.z += worldDZ * speed * dt;
+
+        player.position.x = Math.max(-HALF_W + 1.0, Math.min(HALF_W - 1.0, player.position.x));
+        player.position.z = Math.max(GIFT_Z + 1.8, Math.min(START_Z - 1.2, player.position.z));
+
+        const targetAngle = Math.atan2(worldDX, worldDZ);
+        let diff = targetAngle - player.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        player.rotation.y += diff * Math.min(1, dt * 10);
+
+        walkTime += dt * 9.5;
+        const swing = Math.sin(walkTime) * 0.55;
+        leftLeg.rotation.x = swing;
+        rightLeg.rotation.x = -swing;
+        leftArm.rotation.x = -swing * 0.8;
+        rightArm.rotation.x = swing * 0.8;
+        torso.position.y = 1.05 + Math.abs(Math.sin(walkTime)) * 0.045;
+      } else {
+        walkTime += dt * 1.8;
+        leftLeg.rotation.x *= 0.86;
+        rightLeg.rotation.x *= 0.86;
+        leftArm.rotation.x *= 0.86;
+        rightArm.rotation.x *= 0.86;
+        torso.position.y = 1.05 + Math.sin(walkTime) * 0.015;
+      }
+
+      const camDist = 4.8;
+      const camHeight = 2.4 + camPitch * 2.2;
+      desiredCamPos.set(
+        player.position.x + Math.sin(camYaw) * camDist,
+        camHeight,
+        player.position.z + Math.cos(camYaw) * camDist
+      );
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 6));
+      lookTarget.set(player.position.x, 1.85, player.position.z - 2.2);
+      camera.lookAt(lookTarget);
+
+      giftBoxPivot.rotation.y += dt * 0.65;
+      giftBoxPivot.position.y = 1.45 + Math.sin(now * 0.0026) * 0.06;
+      if (giftOpened && lidOpenProgress < 1) {
+        lidOpenProgress = Math.min(1, lidOpenProgress + dt * 2.2);
+        lidPivot.rotation.x = -lidOpenProgress * 1.65;
+      }
+
+      const dPos = dustGeo.attributes.position.array;
+      for (let i = 0; i < dustCount; i++) {
+        dPos[i * 3 + 1] += dt * 0.08;
+        if (dPos[i * 3 + 1] > HALL_HEIGHT - 0.3) dPos[i * 3 + 1] = 0.4;
+      }
+      dustGeo.attributes.position.needsUpdate = true;
+
+      let closest = null;
+      let minDist = 3.8;
+      exhibitObjects.forEach((ex) => {
+        const d = Math.hypot(player.position.x - ex.worldPos.x, player.position.z - ex.worldPos.z);
+        const focused = d < minDist;
+        ex.frameMat.emissive.setHex(focused ? 0x6b532b : 0x000000);
+        ex.plaqueMat.emissiveIntensity = focused ? 0.6 : 0.12;
+        ex.spot.intensity = focused ? 3.2 : 2.2;
+        if (focused) {
+          minDist = d;
+          closest = { type: "frame", index: ex.idx };
+        }
+      });
+
+      const giftDist = Math.hypot(player.position.x, player.position.z - GIFT_Z);
+      const videoDist = Math.hypot(player.position.x, player.position.z - VIDEO_Z);
+
+      const giftFocused = giftDist < 3.6;
+      const videoFocused = !giftFocused && videoDist < 10.5 && Math.abs(player.position.x) < 4.5 && player.position.z < -13;
+
+      videoFrameMat.emissive.setHex(videoFocused ? 0x6b532b : 0x000000);
+      videoSpot.intensity = videoFocused ? 3.6 : 2.8;
+
+      if (giftFocused) {
+        closest = { type: "gift" };
+      } else if (videoFocused) {
+        closest = { type: "video" };
+      }
+
+      activeTarget = closest;
+      if (activeTarget && galleryEntered && !modalOpen && !drawerOpen) {
+        inspectPrompt.classList.add("visible");
+        btnInspect.classList.add("ready");
+        if (activeTarget.type === "frame") {
+          inspectPromptText.textContent = `View: ${galleryItems[activeTarget.index].title}`;
+          btnInspectLabel.textContent = "VIEW";
+        } else if (activeTarget.type === "video") {
+          inspectPromptText.textContent = `Play Film: ${videoExhibit.title}`;
+          btnInspectLabel.textContent = "PLAY";
+        } else {
+          inspectPromptText.textContent = "Open Birthday Gift";
+          btnInspectLabel.textContent = "OPEN";
+        }
+      } else {
+        inspectPrompt.classList.remove("visible");
+        btnInspect.classList.remove("ready");
+        btnInspectLabel.textContent = "OPEN";
+      }
+
+      renderer.render(scene, camera);
+      updateConfetti();
+    }
+
+    window.onload = function () {
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
